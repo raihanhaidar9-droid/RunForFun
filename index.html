@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FFD400">
+<title>Run For Fun</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@600&family=Poppins:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><b>Run For Fun</b><span><span id="net"></span> <button id="mode">Tema</button></span></header>
+<main>
+  <section id="home" hidden>
+    <div class="banner"><div><h1>Every Step Has a Story.</h1><p id="today"></p></div><button class="primary go" data-page="run">GO!</button></div>
+    <div class="grid">
+      <div class="card wide"><h2>7 hari terakhir</h2><div id="bars"></div></div>
+      <div class="card"><h2>Target minggu ini</h2><div id="ring"><b></b></div><label>Target (km) <input id="goal" type="number" min="1"></label></div>
+      <div class="card"><h2>Rekor pribadi</h2><dl id="records"></dl></div>
+      <div class="card wide"><h2>Total</h2><dl id="stats"></dl><label>Berat badan (kg) <input id="weight" type="number" min="20" max="300"></label></div>
+    </div>
+  </section>
+  <section id="run" hidden>
+    <div id="map" class="map"></div>
+    <div class="top"><p id="gps" role="status">GPS belum aktif</p><strong id="dist">0.00</strong><span>kilometer</span></div>
+    <div class="bottom">
+      <dl><div><dt>Durasi</dt><dd id="time">00:00:00</dd></div><div><dt>Pace kini</dt><dd id="now">-</dd></div><div><dt>Rata-rata</dt><dd id="avg">-</dd></div><div><dt>Kalori</dt><dd id="cal">0</dd></div></dl>
+      <div class="actions"><button id="finish">Finish</button><button id="discard">Buang</button><button class="primary go" id="main">GO!</button><button id="save">Simpan</button></div>
+    </div>
+  </section>
+  <section id="history" hidden><div class="bar"><h2>Aktivitas</h2><label class="btn">Impor GPX<input id="import" type="file" accept=".gpx" hidden></label></div><div id="list" class="grid"></div></section>
+  <section id="detail" hidden>
+    <div class="bar"><button data-page="history">Kembali</button><h2 id="title"></h2></div>
+    <div class="grid">
+      <div class="card"><canvas id="poster" width="1080" height="1350"></canvas></div>
+      <div class="card"><h2>Bagikan hasil</h2>
+        <label>Latar <select id="theme"><option value="yellow">Kuning</option><option value="dark">Gelap</option><option value="clear">Transparan</option><option value="photo">Foto saya</option></select></label>
+        <label class="btn">Pilih foto<input id="photo" type="file" accept="image/*" hidden></label>
+        <button class="primary" id="png">Ekspor gambar PNG</button><button id="gpx">Ekspor rute GPX</button><button id="del">Hapus aktivitas</button>
+        <h2>Split per km</h2><div id="splits"></div></div>
+    </div>
+  </section>
+</main>
+<nav>
+  <button data-page="home">Dashboard</button>
+  <button data-page="run">Start Run</button>
+  <button data-page="history">Activities</button>
+</nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
