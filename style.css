@@ -29,3 +29,4 @@ nav{position:fixed;bottom:0;left:0;right:0;height:62px;display:flex;background:v
 .bottom p{margin:4px 0}
 fieldset{border:1px solid #8884;border-radius:14px;display:grid;grid-template-columns:1fr 1fr;margin:10px 0}.card fieldset label{text-align:left;margin:0}
 #black{position:fixed;inset:0;background:#000;color:#555;z-index:999;display:grid;place-items:center;text-align:center;touch-action:manipulation}
+#unpocket{padding:18px 28px}

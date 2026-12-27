@@ -307,11 +307,8 @@ $('hrbtn').onclick = async () => {
 }
 // ---------- Mode saku ----------
 $('pocket').onclick = () => { $('black').hidden = false; wake(); document.documentElement.requestFullscreen?.().catch(() => {}) }
-let lastTap = 0
-$('black').onclick = () => { // ketukan ganda dihitung sendiri karena dblclick tidak andal di HP
-  const now = Date.now()
-  if (now - lastTap > 600) { lastTap = now; return }
-  lastTap = 0; $('black').hidden = true
+$('unpocket').onclick = () => {
+  $('black').hidden = true
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
 }
 
