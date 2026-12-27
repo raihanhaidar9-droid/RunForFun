@@ -1,4 +1,4 @@
-const CACHE = 'rff-v2'
+const CACHE = 'rff-v3'
 const L = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon.svg', L + 'leaflet.min.js', L + 'leaflet.min.css']
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())))

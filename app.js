@@ -33,17 +33,27 @@ const km = m => (m / 1000).toFixed(2)
 const elapsed = () => act ? act.activeMs + (act.resumedAt ? Date.now() - act.resumedAt : 0) : 0
 const card = (t, v) => `<div><dt>${t}</dt><dd>${v}</dd></div>`
 
+// ---------- Jenis aktivitas ----------
+const TYPES = { lari: { n: 'Lari', kcal: 1.036, max: 10 }, trail: { n: 'Lari trail', kcal: 1.15, max: 10 }, jalan: { n: 'Jalan kaki', kcal: 0.75, max: 4 }, daki: { n: 'Mendaki', kcal: 0.9, max: 4 }, renang: { n: 'Renang (perairan terbuka)', kcal: 3.5, max: 3 } }
+const T = (a = act) => TYPES[a?.type || $('type').value] || TYPES.lari
+const paceOf = (a, ms, m) => pace(ms, a?.type === 'renang' ? m * 10 : m)
+const unit = a => a?.type === 'renang' ? '/100 m' : '/km'
+$('type').innerHTML = Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v.n}</option>`).join('')
+
 // ---------- Tampilan ----------
 function render() {
   const d = act?.distance || 0, running = !!act?.resumedAt
   $('dist').textContent = km(d)
   $('time').textContent = clock(elapsed())
-  $('avg').textContent = pace(elapsed(), d)
-  $('cal').textContent = Math.round($('weight').value * d / 1000 * 1.036)
+  $('avg').textContent = paceOf(act, elapsed(), d) + ' ' + unit(act || { type: $('type').value })
+  $('cal').textContent = Math.round($('weight').value * d / 1000 * T().kcal)
   const recent = points.filter(p => p.seg === act?.seg && p.t > Date.now() - 30000)
   const rm = recent.slice(1).reduce((s, p, i) => s + meters(recent[i], p), 0)
-  $('now').textContent = running && recent.length > 1 ? pace(recent.at(-1).t - recent[0].t, rm) : '-'
+  $('now').textContent = running && recent.length > 1 ? paceOf(act, recent.at(-1).t - recent[0].t, rm) : '-'
   $('main').textContent = !act ? 'GO!' : review ? 'Kembali' : running ? 'Pause' : 'Resume'
+  $('main').classList.toggle('small', !!act)
+  $('type').disabled = !!act
+  if (act) $('type').value = act.type || 'lari'
   $('finish').hidden = !act || review
   $('save').hidden = $('discard').hidden = !review
 }
@@ -75,7 +85,7 @@ async function onPosition({ coords: c, timestamp }) {
   const prev = points.at(-1)
   if (prev && prev.seg === p.seg) {
     const d = meters(prev, p)
-    if (d < 4 || d / Math.max(1, (p.t - prev.t) / 1000) > 10) return // getaran atau lompatan GPS
+    if (d < 4 || d / Math.max(1, (p.t - prev.t) / 1000) > T().max) return // getaran atau lompatan GPS
     act.distance += d
   }
   points.push(p)
@@ -106,7 +116,7 @@ $('main').onclick = async () => {
     if (act) { act.resumedAt = Date.now(); act.seg++ }
     else {
       points = []; draw()
-      act = { id: Date.now().toString(36) + Math.random().toString(36).slice(2), start: Date.now(), activeMs: 0, resumedAt: Date.now(), distance: 0, seg: 0, status: 'recording' }
+      act = { type: $('type').value, id: Date.now().toString(36) + Math.random().toString(36).slice(2), start: Date.now(), activeMs: 0, resumedAt: Date.now(), distance: 0, seg: 0, status: 'recording' }
     }
     await saveAct(); track(true)
   }
@@ -114,7 +124,8 @@ $('main').onclick = async () => {
 }
 $('finish').onclick = () => { review = true; pause() }
 async function reset() { act = null; points = []; review = false; draw(); render(); await show('history') }
-$('save').onclick = async () => { act.status = 'done'; await saveAct(); const a = act; await reset(); await openDetail(a) }
+$('save').onclick = async () => { if (act.type === 'renang') { const m = Number(prompt('Jarak renang (meter), koreksi jika GPS kurang akurat:', Math.round(act.distance))); if (m > 0) act.distance = m }
+  act.status = 'done'; await saveAct(); const a = act; await reset(); await openDetail(a) }
 $('discard').onclick = async () => {
   if (!confirm('Buang aktivitas ini? Rekaman GPS dihapus permanen.')) return
   await removeAct(act.id); await reset()
@@ -145,8 +156,25 @@ const thumb = pts => `<svg viewBox="0 0 100 60">${[...new Set(pts.map(p => p.seg
 
 // ---------- Detail dan poster ----------
 let cur, curPts = [], photo = null
+function gain(pts) { // tanjakan, abaikan naik turun di bawah 3 m
+  let ref = null, up = 0
+  for (const { alt } of pts) { if (alt == null) continue; if (ref == null) ref = alt; else if (Math.abs(alt - ref) >= 3) { up += Math.max(0, alt - ref); ref = alt } }
+  return ref == null ? null : Math.round(up)
+}
+const FIELDS = { jarak: 'Jarak', durasi: 'Durasi', pace: 'Pace', kalori: 'Kalori', hr: 'Heart rate', elevasi: 'Tanjakan', peta: 'Rute', quote: 'Quote' }
+$('fields').insertAdjacentHTML('beforeend', Object.entries(FIELDS).map(([k, v]) => `<label><input type="checkbox" value="${k}" ${['hr', 'elevasi'].includes(k) ? '' : 'checked'}> ${v}</label>`).join(''))
+const BACKUP = ['Satu langkah hari ini tetap berarti.', 'Pelan tidak apa-apa, asal terus bergerak.', 'Kalahkan dirimu yang kemarin.']
+async function getQuote() {
+  try {
+    const r = await fetch('https://dummyjson.com/quotes/random/10', { signal: AbortSignal.timeout(5000) })
+    const q = (await r.json()).find(x => x.quote.length <= 80)
+    if (q) return `“${q.quote}” (${q.author})`
+  } catch {}
+  return BACKUP[Math.floor(Math.random() * BACKUP.length)]
+}
 function poster() {
-  const c = $('poster'), g = c.getContext('2d'), theme = $('theme').value
+  const c = $('poster'), g = c.getContext('2d'), theme = $('theme').value, design = $('design').value
+  const on = k => $('fields').querySelector(`[value=${k}]`).checked
   g.clearRect(0, 0, 1080, 1350)
   if (theme === 'yellow' || theme === 'dark') { g.fillStyle = theme === 'yellow' ? '#FFD400' : '#151515'; g.fillRect(0, 0, 1080, 1350) }
   if (theme === 'photo') {
@@ -154,27 +182,48 @@ function poster() {
     if (photo) { const s = Math.max(1080 / photo.width, 1350 / photo.height); g.drawImage(photo, (1080 - photo.width * s) / 2, (1350 - photo.height * s) / 2, photo.width * s, photo.height * s) }
     g.fillStyle = '#0006'; g.fillRect(0, 0, 1080, 1350)
   }
-  const ink = theme === 'yellow' ? '#111' : '#fff'
-  g.strokeStyle = theme === 'yellow' ? '#111' : '#FFD400'; g.lineWidth = 14; g.lineCap = g.lineJoin = 'round'
-  let seg
-  g.beginPath()
-  for (const [x, y, s] of xy(curPts, 100, 130, 880, 660)) { s === seg ? g.lineTo(x, y) : g.moveTo(x, y); seg = s }
-  g.stroke()
-  g.fillStyle = ink; g.textAlign = 'center'
-  const text = (t, x, y, size) => { g.font = `600 ${size}px Oswald, sans-serif`; g.fillText(t, x, y) }
-  text('RUN FOR FUN', 540, 80, 44)
-  text(km(cur.distance) + ' km', 540, 1020, 190)
-  text(clock(cur.activeMs), 300, 1160, 80); text(pace(cur.activeMs, cur.distance) + ' /km', 780, 1160, 80)
-  text('Durasi', 300, 1215, 34); text('Pace rata-rata', 780, 1215, 34)
-  text(new Date(cur.start).toLocaleDateString('id-ID', { dateStyle: 'long' }), 540, 1300, 36)
+  if (design === 'kartu') { g.fillStyle = '#111e'; g.fillRect(40, 750, 1000, 560) }
+  const ink = theme === 'yellow' && design !== 'kartu' ? '#111' : '#fff'
+  const text = (t, x, y, size, color = ink) => { g.fillStyle = color; g.font = `600 ${size}px Oswald, sans-serif`; g.fillText(t, x, y, 980) }
+  g.textAlign = 'center'
+  text('RUN FOR FUN · ' + T(cur).n.toUpperCase(), 540, 80, 40, theme === 'yellow' ? '#111' : '#fff')
+  if (on('peta')) {
+    const box = { klasik: [100, 130, 880, 620], stiker: [560, 140, 440, 440], kartu: [100, 130, 880, 560], fokus: [290, 130, 500, 360] }[design]
+    g.strokeStyle = theme === 'yellow' ? '#111' : '#FFD400'; g.lineWidth = 14; g.lineCap = g.lineJoin = 'round'
+    let seg; g.beginPath()
+    for (const [x, y, s] of xy(curPts, ...box)) { s === seg ? g.lineTo(x, y) : g.moveTo(x, y); seg = s }
+    g.stroke()
+  }
+  const up = gain(curPts), weight = Number($('weight').value)
+  const data = [
+    on('jarak') && ['Jarak', km(cur.distance) + ' km'], on('durasi') && ['Durasi', clock(cur.activeMs)],
+    on('pace') && ['Pace ' + unit(cur), paceOf(cur, cur.activeMs, cur.distance)],
+    on('kalori') && ['Kalori', Math.round(weight * cur.distance / 1000 * T(cur).kcal) + ' kkal'],
+    on('hr') && cur.hrN && ['Rata-rata HR', Math.round(cur.hrSum / cur.hrN) + ' bpm'],
+    on('elevasi') && up != null && ['Tanjakan', up + ' m']].filter(Boolean)
+  if (design === 'stiker') {
+    g.textAlign = 'left'
+    data.forEach(([l, v], i) => { text(l, 80, 180 + i * 170, 34); text(v, 80, 265 + i * 170, 80) })
+  } else {
+    let y = design === 'fokus' ? 720 : 860
+    if (design === 'fokus' && data.length) { const [l, v] = data.shift(); text(v, 540, y, 210); text(l, 540, y + 60, 34); y += 200 }
+    data.forEach(([l, v], i) => { const x = i % 2 ? 780 : 300, yy = y + Math.floor(i / 2) * 140; text(v, x, yy, 76); text(l, x, yy + 45, 30) })
+  }
+  g.textAlign = 'center'
+  if (on('quote') && cur.quote) text(cur.quote, 540, 1262, 30)
+  text(new Date(cur.start).toLocaleDateString('id-ID', { dateStyle: 'long' }), 540, 1330, 28)
 }
+$('design').onchange = $('fields').onchange = poster
+$('newq').onclick = async () => { cur.quote = await getQuote(); await req(store('activities', 'readwrite').put(cur)); poster() }
+
 async function openDetail(a) {
   cur = a; curPts = await getPoints(a.id)
-  $('title').textContent = 'Lari ' + new Date(a.start).toLocaleString('id-ID')
+  $('title').textContent = T(a).n + ' ' + new Date(a.start).toLocaleString('id-ID')
   const tr = track2(curPts); let last = 0, n = 1, html = ''
   for (const e of tr) if (e.d >= n * 1000) { html += `<p>Km ${n}<b>${clock(e.t - last)}</b></p>`; last = e.t; n++ }
   $('splits').innerHTML = html || '<p>Belum mencapai 1 km.</p>'
   await show('detail'); await document.fonts.load('600 40px Oswald').catch(() => {}); poster()
+  if (!a.quote) { a.quote = await getQuote(); await req(store('activities', 'readwrite').put(a)); if (cur === a) poster() }
 }
 function download(blob, name) {
   const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = name; l.click()
@@ -216,12 +265,12 @@ async function refresh() {
   $('ring').style.setProperty('--p', Math.min(100, wm / goal * 100) || 0)
   $('ring').firstElementChild.textContent = km(wm) + ' km'
   const all = await Promise.all(list.map(a => getPoints(a.id)))
-  const rec = m => { const v = Math.min(Infinity, ...all.map(p => best(track2(p), m))); return v < Infinity ? clock(v) : '-' }
+  const rec = m => { const v = Math.min(Infinity, ...all.filter((_, i) => (list[i].type || 'lari') === 'lari').map(p => best(track2(p), m))); return v < Infinity ? clock(v) : '-' }
   $('records').innerHTML = card('1 km', rec(1000)) + card('5 km', rec(5000)) + card('10 km', rec(10000)) + card('Terjauh', list.length ? km(Math.max(...list.map(a => a.distance))) + ' km' : '-')
   $('stats').innerHTML = card('Jarak', km(sum(list, 'distance')) + ' km') + card('Durasi', clock(sum(list, 'activeMs'))) + card('Pace', pace(sum(list, 'activeMs'), sum(list, 'distance'))) + card('Aktivitas', list.length)
   $('list').replaceChildren(...list.map((a, i) => {
     const el = document.createElement('button'); el.className = 'card item'
-    el.innerHTML = `${thumb(all[i])}<b>${km(a.distance)} km</b><span>${new Date(a.start).toLocaleDateString('id-ID', { dateStyle: 'medium' })}, ${clock(a.activeMs)}</span>`
+    el.innerHTML = `${thumb(all[i])}<b>${km(a.distance)} km</b><span>${T(a).n}, ${new Date(a.start).toLocaleDateString('id-ID', { dateStyle: 'medium' })}, ${clock(a.activeMs)}</span>`
     el.onclick = () => openDetail(a); return el
   }))
   if (!list.length) $('list').textContent = 'Belum ada aktivitas. Tekan Start Run untuk memulai.'
@@ -235,13 +284,35 @@ async function show(page) {
 $('today').textContent = new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })
 $('goal').value = localStorage.getItem('goal') || 15
 $('goal').onchange = () => { localStorage.setItem('goal', $('goal').value); refresh() }
-$('mode').onclick = () => localStorage.setItem('light', document.documentElement.classList.toggle('light') ? '1' : '')
+const icon = () => $('mode').textContent = (document.documentElement.classList.contains('light') ? '☀️' : '🌙') + ' Tema'
 if (localStorage.getItem('light')) document.documentElement.classList.add('light')
+icon()
+$('mode').onclick = () => { localStorage.setItem('light', document.documentElement.classList.toggle('light') ? '1' : ''); icon() }
+$('type').onchange = render
+
+// ---------- Heart rate Bluetooth ----------
+$('hrbtn').onclick = async () => {
+  if (!navigator.bluetooth) return alert('Browser ini tidak mendukung Bluetooth. Coba Chrome di Android.')
+  try {
+    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] })
+    const ch = await (await (await dev.gatt.connect()).getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement')
+    dev.addEventListener('gattserverdisconnected', () => $('hr').textContent = '-')
+    ch.addEventListener('characteristicvaluechanged', e => {
+      const v = e.target.value, bpm = v.getUint8(0) & 1 ? v.getUint16(1, true) : v.getUint8(1)
+      $('hr').textContent = bpm
+      if (act?.resumedAt && bpm) { act.hrSum = (act.hrSum || 0) + bpm; act.hrN = (act.hrN || 0) + 1; saveAct() }
+    })
+    await ch.startNotifications()
+  } catch (e) { if (e.name !== 'NotFoundError') alert('Gagal menyambung sensor detak jantung.') }
+}
+// ---------- Mode saku ----------
+$('pocket').onclick = () => { $('black').hidden = false; wake(); document.documentElement.requestFullscreen?.().catch(() => {}) }
+$('black').ondblclick = () => { $('black').hidden = true; if (document.fullscreenElement) document.exitFullscreen() }
 
 // ---------- Mulai ----------
 const net = () => $('net').textContent = navigator.onLine ? 'Online' : 'Offline'
 addEventListener('online', net); addEventListener('offline', net); net()
-document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
+document.addEventListener('visibilitychange', () => { if (!document.hidden && act?.resumedAt) track(true) })
 $('weight').value = localStorage.getItem('weight') || 60
 $('weight').oninput = () => { localStorage.setItem('weight', $('weight').value); render() }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')
